@@ -1,0 +1,4 @@
+# Optional: deep-learning confidence scoring for uploaded garments (MobileNetV2).
+# The app works without it (it falls back to OpenCV + K-Means only).
+# Install with:  pip install -r requirements-ml.txt
+tensorflow>=2.16.0

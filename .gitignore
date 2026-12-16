@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.env
+.env.local
+__pycache__/
+*.pyc
+.venv/
+venv/
+backend/wardrobe.db
+backend/storage/
+
+_backup*/
+*.db
+backend/.env
+.claude/

@@ -1,0 +1,192 @@
+const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+const TOKEN_KEY = "wardrobe_auth_token";
+
+export function resolveAssetUrl(url) {
+  if (!url) return "";
+  if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("blob:") || url.startsWith("data:")) {
+    return url;
+  }
+  return `${API_BASE}${url}`;
+}
+
+export function getAuthToken() {
+  return localStorage.getItem(TOKEN_KEY) || "";
+}
+
+export function setAuthToken(token) {
+  if (token) {
+    localStorage.setItem(TOKEN_KEY, token);
+  } else {
+    localStorage.removeItem(TOKEN_KEY);
+  }
+}
+
+async function request(path, options = {}) {
+  const token = getAuthToken();
+  const headers = { ...(options.headers || {}) };
+  if (token && !headers.Authorization) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.detail || data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+export const api = {
+  getHealth: () => request("/api/health"),
+
+  register: (payload) =>
+    request("/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  login: (payload) =>
+    request("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  demoLogin: () => request("/api/auth/demo", { method: "POST" }),
+  resetPassword: (payload) =>
+    request("/api/auth/reset-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  getMe: () => request("/api/auth/me"),
+  deleteAccount: () => request("/api/auth/account", { method: "DELETE" }),
+
+  getItems: (params = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v) qs.set(k, v);
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request(`/api/items${suffix}`);
+  },
+  createItem: (payload) =>
+    request("/api/items", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  uploadItemImage: (formData) =>
+    request("/api/items/upload", {
+      method: "POST",
+      body: formData,
+    }),
+  retryItem: (itemId) =>
+    request(`/api/items/${encodeURIComponent(itemId)}/retry`, {
+      method: "POST",
+    }),
+  updateItem: (itemId, payload) =>
+    request(`/api/items/${encodeURIComponent(itemId)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  replaceItemPhoto: (itemId, formData) =>
+    request(`/api/items/${encodeURIComponent(itemId)}/photo`, {
+      method: "POST",
+      body: formData,
+    }),
+  deleteItem: (itemId) =>
+    request(`/api/items/${encodeURIComponent(itemId)}`, {
+      method: "DELETE",
+    }),
+
+  getProfile: () => request("/api/profile"),
+  uploadSelfieProfile: (formData) =>
+    request("/api/profile/selfie", {
+      method: "POST",
+      body: formData,
+    }),
+  clearProfile: () => request("/api/profile", { method: "DELETE" }),
+
+  getRecommendations: (payload) =>
+    request("/api/recommendations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  scoreDraft: (payload) =>
+    request("/api/planner/score", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  getLooks: () => request("/api/looks"),
+  saveLook: (payload) =>
+    request("/api/looks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  deleteLook: (lookId) =>
+    request(`/api/looks/${encodeURIComponent(lookId)}`, {
+      method: "DELETE",
+    }),
+
+  logWear: (payload) =>
+    request("/api/wear", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  getTrends: (season = "Autumn") =>
+    request(`/api/trends?season=${encodeURIComponent(season)}`),
+  getReminders: () => request("/api/reminders"),
+  checkReminders: () => request("/api/reminders/check", { method: "POST" }),
+  scheduleReminder: (reminderId, scheduledFor) =>
+    request(`/api/reminders/${encodeURIComponent(reminderId)}/schedule`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scheduled_for: scheduledFor || null }),
+    }),
+  dismissReminder: (reminderId) =>
+    request(`/api/reminders/${encodeURIComponent(reminderId)}/dismiss`, {
+      method: "POST",
+    }),
+  updateThreshold: (thresholdDays) =>
+    request("/api/settings/threshold", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ threshold_days: thresholdDays }),
+    }),
+};
+
+export function openSyncSocket(token, onEvent, onStatusChange) {
+  if (!token) return null;
+  let wsUrl = "";
+  if (API_BASE && API_BASE.startsWith("http")) {
+    wsUrl = `${API_BASE.replace(/^http/, "ws")}/ws/sync?token=${encodeURIComponent(token)}`;
+  } else {
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    wsUrl = `${protocol}//${window.location.host}/ws/sync?token=${encodeURIComponent(token)}`;
+  }
+
+  let socket = null;
+  try {
+    socket = new WebSocket(wsUrl);
+    socket.onopen = () => onStatusChange?.(true);
+    socket.onclose = () => onStatusChange?.(false);
+    socket.onerror = () => onStatusChange?.(false);
+    socket.onmessage = (event) => {
+      try {
+        onEvent(JSON.parse(event.data));
+      } catch {
+        // ignore malformed frames
+      }
+    };
+  } catch {
+    return null;
+  }
+  return socket;
+}
