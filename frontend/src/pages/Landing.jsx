@@ -6,7 +6,7 @@ import { ArrowRight, Calendar, Chart, Hanger, Palette, Sparkle } from "../compon
 import { BRAND_FULL, BRAND_NAME } from "../components/Brand";
 import { img } from "../data/wardrobeData";
 
-const HERO_MAIN = img("1539109136881-3be0616acf4b", 1000); // powder blue long coat and scarf at the cathedral square
+const HERO_MAIN = img("1728487236156-6651dbb426e5", 1000); // taupe long open abaya coat, editorial
 const HERO_SIDE = img("1724412613510-c663f14c7481", 600); // rose pink tunic set with hijab
 
 const LOOKBOOK = [
@@ -78,7 +78,7 @@ export default function Landing() {
           </div>
           <div className="ld-visual">
             <div className="arch arch-main">
-              <img src={HERO_MAIN} alt="Powder blue long coat with scarf at the cathedral square" />
+              <img src={HERO_MAIN} alt="Taupe long open abaya coat" />
             </div>
             <div className="arch arch-side">
               <img src={HERO_SIDE} alt="Rose pink tunic set with hijab" />
