@@ -13,3 +13,4 @@ _backup*/
 *.db
 backend/.env
 .claude/
+deploy_huggingface/
