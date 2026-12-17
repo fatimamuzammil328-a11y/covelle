@@ -426,18 +426,37 @@ def estimate_skin_tone_profile(raw_bytes: bytes) -> Dict[str, Any]:
     if bgr is None or bgr.size == 0:
         raise ValueError("Unreadable selfie image. Please retry or skip profiling.")
 
+    # Big phone photos: work on a smaller copy (faster, same colours).
+    h0, w0 = bgr.shape[:2]
+    scale = 1000.0 / max(h0, w0)
+    if scale < 1:
+        bgr = cv2.resize(bgr, (int(w0 * scale), int(h0 * scale)), interpolation=cv2.INTER_AREA)
+
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-    cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-    detector = cv2.CascadeClassifier(cascade_path)
-    faces = detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4, minSize=(48, 48))
+    faces = []
+    # OpenCV 4 ships the Haar face detector; OpenCV 5 moved it out, so fall back gracefully.
+    if hasattr(cv2, "CascadeClassifier") and hasattr(cv2, "data"):
+        try:
+            detector = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+            faces = detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4, minSize=(48, 48))
+        except Exception:
+            faces = []
 
-    if len(faces) == 0:
-        raise ValueError("No clear face detected in lighting. Please retry with another photo or skip.")
-
-    x, y, w, h = max(faces, key=lambda rect: rect[2] * rect[3])
-    roi = bgr[y + int(h * 0.25) : y + int(h * 0.85), x + int(w * 0.2) : x + int(w * 0.8)]
+    if len(faces) > 0:
+        x, y, w, h = max(faces, key=lambda rect: rect[2] * rect[3])
+        roi = bgr[y + int(h * 0.25) : y + int(h * 0.85), x + int(w * 0.2) : x + int(w * 0.8)]
+    else:
+        # No detector (or no face found): a selfie has the face near the upper centre.
+        H, W = bgr.shape[:2]
+        roi = bgr[int(H * 0.15) : int(H * 0.65), int(W * 0.25) : int(W * 0.75)]
     if roi.size == 0:
         raise ValueError("Could not isolate facial region. Please retry or skip.")
+
+    # Keep only skin-coloured pixels; if too few, the photo has no visible face.
+    ycrcb_all = cv2.cvtColor(roi, cv2.COLOR_BGR2YCrCb)
+    skin_mask = cv2.inRange(ycrcb_all, np.array([30, 133, 77]), np.array([240, 173, 127]))
+    if len(faces) == 0 and int((skin_mask > 0).sum()) < 0.04 * skin_mask.size:
+        raise ValueError("No clear face found. Please use a front-facing selfie in good light.")
 
     ycrcb = cv2.cvtColor(roi, cv2.COLOR_BGR2YCrCb)
     mask = cv2.inRange(ycrcb, np.array([30, 133, 77]), np.array([240, 173, 127]))

@@ -431,17 +431,29 @@ function TodayLooks() {
 }
 
 function ColourProfile() {
-  const { colourProfile, setColourProfile, isOffline } = useWardrobe();
+  const { colourProfile, setColourProfile, isOffline, account } = useWardrobe();
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
 
   const upload = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
+    if (!account) {
+      showToast("Please sign in first", "Sign in from the top-right, then upload your selfie again.", "error");
+      return;
+    }
+    if (!file.type.startsWith("image/")) {
+      showToast("Pick a photo", "Use a JPG, PNG or WebP selfie", "error");
+      return;
+    }
     setBusy(true);
     try {
+      // Phone photos can be very large: send a smaller copy (colours stay the same).
+      let send = file;
+      try { send = dataUrlToFile(await fileToSmallDataUrl(file, 1200)); } catch { /* use the original */ }
       const fd = new FormData();
-      fd.append("selfie", file);
+      fd.append("selfie", send);
       const prof = await api.uploadSelfieProfile(fd);
       setColourProfile(prof);
       showToast("Colour profile saved", `Your tone: ${prof.profile}. The selfie itself is not stored.`);
