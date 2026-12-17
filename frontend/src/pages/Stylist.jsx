@@ -331,7 +331,7 @@ function TodayLooks() {
             <input className="input" value={city} onChange={(e) => setCity(e.target.value)} placeholder="e.g. Lahore" />
           </div>
           <div className="field">
-            <label>Season if weather unavailable</label>
+            <label>Backup season</label>
             <select className="select" value={season} onChange={(e) => setSeason(e.target.value)}>
               {SEASONS.map((s) => <option key={s}>{s}</option>)}
             </select>
