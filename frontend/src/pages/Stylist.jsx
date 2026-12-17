@@ -23,7 +23,8 @@ const TABS = [
 ];
 
 function PhotoStylist() {
-  const { setEntireOutfit } = useWardrobe();
+  const { setEntireOutfit, uploadGarmentItem } = useWardrobe();
+  const [savedPieceId, setSavedPieceId] = useState(null);
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [photo, setPhoto] = useState(null);
@@ -45,6 +46,7 @@ function PhotoStylist() {
       return;
     }
     setPhoto(file);
+    setSavedPieceId(null);
     setPreview(URL.createObjectURL(file));
     setResult(null);
   };
@@ -64,9 +66,25 @@ function PhotoStylist() {
     }
   };
 
-  const openLook = (zones) => {
-    setEntireOutfit(zones || {});
-    showToast("Look sent to builder", "Add your uploaded piece's match from the closet");
+  // The uploaded photo is the "Outfit" piece of every suggested look. Save it to the closet once
+  // (so the builder can show and save it), then put it in the outfit slot.
+  const openLook = async (zones, toastTitle = "Look sent to builder") => {
+    const next = { ...(zones || {}) };
+    if (photo && !next.dress) {
+      try {
+        let id = savedPieceId;
+        if (!id) {
+          const piece = await uploadGarmentItem({ photo, category: "clothing", name: result?.garment?.name || "Styled piece" });
+          id = piece.id;
+          setSavedPieceId(id);
+        }
+        next.dress = id;
+      } catch (err) {
+        showToast("Couldn't add your piece", err.message, "error");
+      }
+    }
+    setEntireOutfit(next);
+    showToast(toastTitle, savedPieceId || next.dress ? "Your piece is in the outfit slot and saved to your Digital Closet" : "Fine-tune it in the builder");
     navigate("/planner");
   };
 
@@ -346,11 +364,7 @@ function TodayLooks() {
                     <div className="acts">
                       <button
                         className="btn btn-primary btn-sm btn-block"
-                        onClick={() => {
-                          setEntireOutfit(rec.zones);
-                          showToast("Look loaded", "Fine-tune it in the builder");
-                          navigate("/planner");
-                        }}
+                        onClick={() => openLook(rec.zones, "Look loaded")}
                       >
                         Wear this look
                       </button>
