@@ -29,7 +29,16 @@ async function request(path, options = {}) {
   }
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
   const data = await res.json().catch(() => ({}));
+  if (res.ok && token) sessionStorage.removeItem("covelle_reauth");
   if (!res.ok) {
+    // A stale sign-in (e.g. after the server restarts or switches database): clear it and reload once
+    // so the app signs in again instead of failing every action.
+    if (res.status === 401 && token && !path.startsWith("/api/auth/") && !sessionStorage.getItem("covelle_reauth")) {
+      sessionStorage.setItem("covelle_reauth", "1");
+      setAuthToken("");
+      window.location.reload();
+      return new Promise(() => {});
+    }
     const err = new Error(data.detail || data.error || `Request failed (${res.status})`);
     err.status = res.status;
     throw err;

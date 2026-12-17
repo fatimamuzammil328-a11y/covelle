@@ -211,7 +211,7 @@ export default function Planner() {
                           <b>{item.name}</b>
                           <small>
                             {item.color} · {item.occasion}
-                            {item.season !== activeSeason ? ` · ${item.season} piece` : ""}
+                            {item.category !== "jewellery" && item.season !== activeSeason ? ` · ${item.season} piece` : ""}
                           </small>
                         </div>
                       </>

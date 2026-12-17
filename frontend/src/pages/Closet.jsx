@@ -160,12 +160,12 @@ function AddPieceModal({ open, onClose, defaultCategory, onAdded }) {
                   {COLOR_NAMES.map((c) => <option key={c}>{c}</option>)}
                 </select>
               </div>
-              <div className="field">
+              {category !== "jewellery" && <div className="field">
                 <label>Season</label>
                 <select className="select" value={manual.season} onChange={(e) => setManual((m) => ({ ...m, season: e.target.value }))}>
                   {SEASONS.map((s) => <option key={s}>{s}</option>)}
                 </select>
-              </div>
+              </div>}
               <div className="field">
                 <label>Occasion</label>
                 <select className="select" value={manual.occasion} onChange={(e) => setManual((m) => ({ ...m, occasion: e.target.value }))}>
@@ -336,12 +336,12 @@ function EditPieceModal({ item, onClose }) {
                 {[...new Set([...PATTERNS, form.pattern].filter(Boolean))].map((p) => <option key={p}>{p}</option>)}
               </select>
             </div>
-            <div className="field">
+            {form.category !== "jewellery" && <div className="field">
               <label>Season</label>
               <select className="select" value={form.season} onChange={set("season")}>
                 {SEASONS.map((s) => <option key={s}>{s}</option>)}
               </select>
-            </div>
+            </div>}
             <div className="field">
               <label>Occasion</label>
               <select className="select" value={form.occasion} onChange={set("occasion")}>
@@ -453,7 +453,7 @@ export default function Closet() {
     const q = query.trim().toLowerCase();
     const list = items.filter((it) => {
       if (category !== "all" && it.category !== category) return false;
-      if (season && it.season !== season) return false;
+      if (season && it.category !== "jewellery" && it.season !== season) return false;
       if (occasion && it.occasion !== occasion) return false;
       if (q) {
         const hay = [it.name, it.garment_type, it.color, it.pattern, it.season, it.occasion].filter(Boolean).join(" ").toLowerCase();

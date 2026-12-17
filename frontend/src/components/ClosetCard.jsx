@@ -43,7 +43,7 @@ export default function ClosetCard({ item, index = 0, onReview, compact = false 
         ) : (
           <span className="letter">{getLetter(item.name)}</span>
         )}
-        <span className="tag-l">{item.season}</span>
+        {item.category !== "jewellery" && <span className="tag-l">{item.season}</span>}
         {state !== "Ready" && (
           <span className={`tag-r ${isReview ? "review" : isPending ? "pending" : isFailed ? "failed" : ""}`}>
             {isPending ? "Analysing" : isReview ? "Check tags" : state}

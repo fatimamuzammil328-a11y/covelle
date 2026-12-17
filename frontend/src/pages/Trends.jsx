@@ -77,7 +77,7 @@ export default function Trends() {
   };
 
   const kpis = [
-    { v: items.length, l: "Pieces", n: `${items.filter((i) => i.season === activeSeason).length} ready for ${activeSeason.toLowerCase()}` },
+    { v: items.length, l: "Pieces", n: `${items.filter((i) => i.category === "jewellery" || i.season === activeSeason).length} ready for ${activeSeason.toLowerCase()}` },
     { v: items.filter((i) => i.state === "Ready").length, l: "Ready to wear", n: "Tagged and in rotation" },
     { v: items.filter((i) => i.state === "Review").length, l: "Need a tag check", n: "Confirm colour or type in Digital Closet" },
     { v: data?.confirmed_wear_events ?? "–", l: "Times worn", n: "Only confirmed wears count" },

@@ -186,7 +186,7 @@ def _serialize_item(
         "dominant_colors": tags.get("dominant_colors", [tags.get("color", "Neutral")]),
         "hex": tags.get("hex", "#D9B79A"),
         "pattern": tags.get("pattern", "Solid"),
-        "season": tags.get("season", "Autumn"),
+        "season": "All seasons" if it.category == "jewellery" else tags.get("season", "Autumn"),
         "occasion": tags.get("occasion", "Casual"),
         "metal_tone": tags.get("metal_tone", ""),
         "confidence": tags.get("confidence", 1.0),
@@ -525,7 +525,7 @@ def list_items(
     for it in serialized:
         if category != "all" and it["category"] != category:
             continue
-        if season and it["season"].lower() != season.lower():
+        if season and it["category"] != "jewellery" and it["season"].lower() != season.lower():
             continue
         if occasion and it["occasion"].lower() != occasion.lower():
             continue
@@ -1038,7 +1038,7 @@ async def style_garment_photo(
                 occ_fit = 1.0 if t.get("occasion") in (look_occ, "Everyday") else 0.55
                 if look_occ in ("Wedding", "Festive", "Evening") and t.get("occasion") in ("Wedding", "Festive", "Evening", "Formal"):
                     occ_fit = 0.9 if t.get("occasion") != look_occ else 1.0
-                seas = 1.0 if t.get("season") == season_now else 0.7
+                seas = 1.0 if (it.category == "jewellery" or t.get("season") == season_now) else 0.7
                 val = harm * 0.6 + occ_fit * 0.28 + seas * 0.12 - 0.12 * used_count.get(it.id, 0)
                 if best is None or val > best[0]:
                     best = (val, it, harm, reason)

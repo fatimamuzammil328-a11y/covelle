@@ -193,7 +193,7 @@ export const COLOR_SWATCHES = {
   ivory: "#F2EBDF", cream: "#F6F0E4", blush: "#E9C6C0", rose: "#D99A91", camel: "#D9B79A", tan: "#C89B76",
   taupe: "#AF9B8A", sage: "#B6C2AE", olive: "#6B705C", espresso: "#5C4033", charcoal: "#36322E", navy: "#303E54",
   terracotta: "#C07D66", peach: "#F3C6AE", maroon: "#7A2E38", gold: "#D9A98B", silver: "#C4C8CC", pearl: "#F6F1E8",
-  black: "#111111", white: "#FFFFFF", nude: "#E4C3A5", brass: "#C08D76", straw: "#D9CBBB",
+  black: "#111111", white: "#FFFFFF", nude: "#E4C3A5", brass: "#C08D76", straw: "#D9CBBB", red: "#B5303A",
 };
 
 export function swatchFor(name, fallback = "#D9B79A") {

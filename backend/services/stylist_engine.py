@@ -172,7 +172,7 @@ def score_combination(
             occ_hits += 1
 
         item_season = str(tags.get("season", "Autumn"))
-        if item_season == season:
+        if getattr(it, "category", "") == "jewellery" or item_season == season:  # jewellery is worn all year
             season_hits += 1
         else:
             warnings.append(f"{tags.get('name', 'Item')} is tagged for {item_season} (active: {season})")
