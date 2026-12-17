@@ -22,22 +22,67 @@ const TABS = [
   { id: "profile", label: "Colour profile" },
 ];
 
+// The stylist keeps the last photo, its analysis and suggestions until the user clears them,
+// so a trip to the Outfit Builder (or a refresh) does not wipe them.
+const STYLIST_KEY = "covelle_stylist_state";
+function loadStylistState() {
+  try { return JSON.parse(localStorage.getItem(STYLIST_KEY)) || {}; } catch { return {}; }
+}
+function dataUrlToFile(dataUrl) {
+  if (!dataUrl) return null;
+  const [head, body] = dataUrl.split(",");
+  const mime = (head.match(/data:(.*?);/) || [])[1] || "image/jpeg";
+  const bin = atob(body);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new File([arr], "styled-piece.jpg", { type: mime });
+}
+function fileToSmallDataUrl(file, max = 1100) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, max / Math.max(im.width, im.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+      c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL("image/jpeg", 0.86));
+    };
+    im.onerror = (e) => { URL.revokeObjectURL(url); reject(e); };
+    im.src = url;
+  });
+}
+
 function PhotoStylist() {
+  const saved = useRef(loadStylistState()).current;
   const { setEntireOutfit, uploadGarmentItem } = useWardrobe();
-  const [savedPieceId, setSavedPieceId] = useState(null);
+  const [savedPieceId, setSavedPieceId] = useState(saved.savedPieceId || null);
   const { showToast } = useToast();
   const navigate = useNavigate();
-  const [photo, setPhoto] = useState(null);
-  const [preview, setPreview] = useState("");
-  const [occasion, setOccasion] = useState("");
+  const [photo, setPhoto] = useState(() => dataUrlToFile(saved.photoData));
+  const [preview, setPreview] = useState(saved.photoData || "");
+  const [occasion, setOccasion] = useState(saved.occasion || "");
   const language = "English";
-  const [notes, setNotes] = useState("");
+  const [notes, setNotes] = useState(saved.notes || "");
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState(null);
+  const [result, setResult] = useState(saved.result || null);
   const [over, setOver] = useState(false);
   const resultRef = useRef(null);
 
-  useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
+  useEffect(() => {
+    const state = { photoData: preview, occasion, notes, result, savedPieceId };
+    try {
+      localStorage.setItem(STYLIST_KEY, JSON.stringify(state));
+    } catch {
+      try { localStorage.setItem(STYLIST_KEY, JSON.stringify({ ...state, photoData: "" })); } catch { /* storage full */ }
+    }
+  }, [preview, occasion, notes, result, savedPieceId]);
+
+  const clearAll = () => {
+    setPhoto(null); setPreview(""); setOccasion(""); setNotes(""); setResult(null); setSavedPieceId(null);
+    localStorage.removeItem(STYLIST_KEY);
+  };
 
   const pick = (file) => {
     if (!file) return;
@@ -47,8 +92,8 @@ function PhotoStylist() {
     }
     setPhoto(file);
     setSavedPieceId(null);
-    setPreview(URL.createObjectURL(file));
     setResult(null);
+    fileToSmallDataUrl(file).then(setPreview).catch(() => setPreview(URL.createObjectURL(file)));
   };
 
   const submit = async () => {
@@ -128,6 +173,11 @@ function PhotoStylist() {
           <button className="btn btn-primary btn-block" disabled={!photo || loading} onClick={submit}>
             {loading ? "Styling your piece…" : "Style this piece"} {!loading && <ArrowRight />}
           </button>
+          {(preview || result) && !loading && (
+            <button className="btn btn-outline btn-block" onClick={clearAll}>
+              Clear and start over
+            </button>
+          )}
         </div>
 
         <div ref={resultRef} style={{ scrollMarginTop: 100 }}>
