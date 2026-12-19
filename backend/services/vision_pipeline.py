@@ -8,10 +8,81 @@ from typing import Any, Dict, List, Tuple
 import cv2
 import numpy as np
 import requests
-from sklearn.cluster import KMeans
 
-STORAGE_DIR = Path(__file__).resolve().parent.parent / "storage"
-STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+class KMeans:
+    """Small NumPy K-Means (k-means++ start, Lloyd iterations, best of n_init runs).
+    Same algorithm as scikit-learn's KMeans for our use, without the ~200 MB
+    scikit-learn + SciPy install, so the backend fits Vercel's size limit."""
+
+    def __init__(self, n_clusters: int = 8, n_init: int = 5, random_state: int = 0, max_iter: int = 300, tol: float = 1e-4):
+        self.n_clusters = n_clusters
+        self.n_init = n_init
+        self.random_state = random_state
+        self.max_iter = max_iter
+        self.tol = tol
+        self.cluster_centers_ = None
+        self.labels_ = None
+        self.inertia_ = None
+
+    @staticmethod
+    def _assign(X, centers):
+        d = ((X[:, None, :] - centers[None, :, :]) ** 2).sum(axis=2)
+        labels = d.argmin(axis=1)
+        return labels, float(d[np.arange(len(X)), labels].sum())
+
+    def _init_pp(self, X, rng):
+        n, k = len(X), self.n_clusters
+        centers = [X[rng.integers(n)]]
+        closest = ((X - centers[0]) ** 2).sum(axis=1)
+        for _ in range(1, k):
+            total = closest.sum()
+            idx = rng.integers(n) if total <= 0 else rng.choice(n, p=closest / total)
+            centers.append(X[idx])
+            closest = np.minimum(closest, ((X - X[idx]) ** 2).sum(axis=1))
+        return np.array(centers, dtype=np.float64)
+
+    def fit(self, X):
+        X = np.asarray(X, dtype=np.float64)
+        k = max(1, min(self.n_clusters, len(X)))
+        self.n_clusters = k
+        if k == 1:
+            self.cluster_centers_ = X.mean(axis=0, keepdims=True)
+            self.labels_ = np.zeros(len(X), dtype=int)
+            self.inertia_ = float(((X - self.cluster_centers_) ** 2).sum())
+            return self
+        tol = self.tol * float(np.mean(X.var(axis=0)))
+        rng = np.random.default_rng(self.random_state)
+        best = None
+        for _ in range(max(1, self.n_init)):
+            centers = self._init_pp(X, rng)
+            for _ in range(self.max_iter):
+                labels, _ = self._assign(X, centers)
+                new = np.array([X[labels == c].mean(axis=0) if np.any(labels == c) else centers[c] for c in range(k)])
+                shift = float(((new - centers) ** 2).sum())
+                centers = new
+                if shift <= tol:
+                    break
+            labels, inertia = self._assign(X, centers)
+            if best is None or inertia < best[2]:
+                best = (centers, labels, inertia)
+        self.cluster_centers_, self.labels_, self.inertia_ = best
+        return self
+
+    def fit_predict(self, X):
+        return self.fit(X).labels_
+
+
+# On Vercel the code folder is read-only, so local fallback files go to /tmp.
+# Photos should live in Supabase Storage there (set SUPABASE_URL + SUPABASE_SERVICE_KEY).
+if os.getenv("VERCEL"):
+    STORAGE_DIR = Path("/tmp/storage")
+else:
+    STORAGE_DIR = Path(__file__).resolve().parent.parent / "storage"
+try:
+    STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+except OSError:
+    STORAGE_DIR = Path("/tmp/storage")
+    STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
 SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY", "").strip()
@@ -83,12 +154,52 @@ CATEGORY_VOCAB = {
 
 _mobilenet_model = None
 _mobilenet_attempted = False
+TFLITE_MODEL_PATH = Path(__file__).resolve().parent.parent / "ml_models" / "mobilenet_v2.tflite"
+
+
+class _LiteMobileNet:
+    """MobileNetV2 (ImageNet) converted to TensorFlow Lite. Same outputs as the
+    Keras model, but the LiteRT runtime is ~10 MB so it fits on Vercel."""
+
+    def __init__(self, path: Path):
+        try:
+            from ai_edge_litert.interpreter import Interpreter
+        except ImportError:
+            from tflite_runtime.interpreter import Interpreter  # older runtime name
+        self._it = Interpreter(model_path=str(path))
+        self._it.allocate_tensors()
+        self._inp = self._it.get_input_details()[0]["index"]
+        self._out = self._it.get_output_details()[0]["index"]
+
+    def predict(self, batch, verbose: int = 0):
+        self._it.set_tensor(self._inp, np.asarray(batch, dtype=np.float32))
+        self._it.invoke()
+        return self._it.get_tensor(self._out)
 
 
 def _get_mobilenet():
     global _mobilenet_model, _mobilenet_attempted
     if _mobilenet_attempted:
         return _mobilenet_model
+    _mobilenet_attempted = True
+    # 1) TensorFlow Lite model (used on Vercel and locally when LiteRT is installed)
+    if TFLITE_MODEL_PATH.exists():
+        try:
+            _mobilenet_model = _LiteMobileNet(TFLITE_MODEL_PATH)
+            return _mobilenet_model
+        except Exception as exc:
+            print(f"[vision] TFLite model unavailable: {exc}")
+    # 2) full TensorFlow/Keras, if installed
+    try:
+        from tensorflow.keras.applications import MobileNetV2
+
+        try:
+            _mobilenet_model = MobileNetV2(weights="imagenet")
+        except Exception:
+            _mobilenet_model = MobileNetV2(weights=None)
+    except Exception:
+        _mobilenet_model = None
+    return _mobilenet_model
     _mobilenet_attempted = True
     try:
         from tensorflow.keras.applications import MobileNetV2

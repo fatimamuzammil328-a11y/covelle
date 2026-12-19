@@ -1,6 +1,11 @@
 import { getAuthToken } from "./api";
 
-const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+// Backend URL comes from VITE_API_URL (set in Vercel). In dev it falls back to ""
+// so the Vite proxy forwards /api to localhost:8000; a production build without
+// the variable falls back to a local backend.
+const API_BASE = (
+  import.meta.env.VITE_API_URL || (import.meta.env.DEV ? "" : "http://localhost:8000")
+).replace(/\/$/, "");
 
 export class StylistError extends Error {
   constructor(message, status = 400) {

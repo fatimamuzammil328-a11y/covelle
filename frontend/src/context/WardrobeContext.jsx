@@ -163,9 +163,7 @@ export function WardrobeProvider({ children }) {
     socketRef.current = ws;
 
     return () => {
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.close();
-      }
+      ws?.close();
     };
   }, [account?.id, isOffline]);
 

@@ -1,0 +1,10 @@
+.env
+*.db
+storage/
+__pycache__/
+*.pyc
+.venv/
+venv/
+Dockerfile
+.dockerignore
+requirements-ml.txt

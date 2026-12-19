@@ -57,7 +57,7 @@ from services.stylist_engine import (
     run_dormancy_check,
     score_combination,
 )
-from services.sync_hub import sync_hub
+from services.sync_hub import realtime_config, sync_hub
 from services.vision_pipeline import (
     COLOR_HEX_MAP,
     STORAGE_DIR,
@@ -82,9 +82,21 @@ with SessionLocal() as _init_db:
 
 app = FastAPI(title="Intelligent Virtual Wardrobe System — SRS/SDD API", version="1.0.0")
 
+# CORS: localhost for development, any *.vercel.app deployment, plus extra
+# origins from ALLOWED_ORIGINS (comma-separated, e.g. a custom domain).
+_DEFAULT_ORIGINS = [
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:4173",
+]
+_EXTRA_ORIGINS = [o.strip().rstrip("/") for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_DEFAULT_ORIGINS + _EXTRA_ORIGINS,
+    allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -1355,6 +1367,18 @@ def update_threshold(
     return {"threshold_days": account.threshold_days}
 
 
+@app.get("/api/sync/config")
+def sync_config(account: Account = Depends(get_current_account)) -> Dict[str, Any]:
+    """Where the browser listens for live updates (Supabase Realtime channel)."""
+    return realtime_config(account.id)
+
+
+@app.get("/api/ping")
+def ping() -> Dict[str, str]:
+    """Tiny keep-warm endpoint for an uptime pinger (no database work)."""
+    return {"status": "ok"}
+
+
 @app.websocket("/ws/sync")
 async def websocket_sync(websocket: WebSocket, token: str = Query("")):
     owner_id = _verify_token(token)
@@ -1414,7 +1438,18 @@ def _nightly_loop() -> None:
 @app.on_event("startup")
 def _start_nightly_scheduler() -> None:
     global _nightly_started
-    if _nightly_started or os.getenv("DISABLE_NIGHTLY_CHECK") == "1":
+    # Serverless hosts (Vercel) cannot keep a background thread alive; there the
+    # daily Vercel Cron calls /api/cron/nightly instead.
+    if _nightly_started or os.getenv("DISABLE_NIGHTLY_CHECK") == "1" or os.getenv("VERCEL"):
         return
     _nightly_started = True
     threading.Thread(target=_nightly_loop, name="nightly-dormancy", daemon=True).start()
+
+
+@app.get("/api/cron/nightly")
+def cron_nightly(authorization: str = Header("")) -> Dict[str, Any]:
+    """Daily dormancy check for serverless hosts (Vercel Cron sends CRON_SECRET)."""
+    secret = os.getenv("CRON_SECRET", "")
+    if not secret or authorization != f"Bearer {secret}":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    return {"checked": run_nightly_dormancy_for_all()}

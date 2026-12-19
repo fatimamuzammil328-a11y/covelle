@@ -6,8 +6,8 @@ import { ArrowRight, Calendar, Chart, Hanger, Palette, Sparkle } from "../compon
 import { BRAND_FULL, BRAND_NAME } from "../components/Brand";
 import { img } from "../data/wardrobeData";
 
-const HERO_MAIN = img("1728487236156-6651dbb426e5", 1000); // taupe long open abaya coat, editorial
-const HERO_SIDE = img("1724412613510-c663f14c7481", 600); // rose pink tunic set with hijab
+const HERO_MAIN = img("1724412613510-c663f14c7481", 1000); // rose pink tunic set with hijab
+const HERO_SIDE = img("1728487236156-6651dbb426e5", 600); // taupe long open abaya coat, editorial
 
 const LOOKBOOK = [
   { src: img("1762605135012-56a59a059e60", 700), title: "Stone abaya", note: "Belted, floor length" },
@@ -78,10 +78,10 @@ export default function Landing() {
           </div>
           <div className="ld-visual">
             <div className="arch arch-main">
-              <img src={HERO_MAIN} alt="Taupe long open abaya coat" />
+              <img src={HERO_MAIN} alt="Rose pink tunic set with hijab" />
             </div>
             <div className="arch arch-side">
-              <img src={HERO_SIDE} alt="Rose pink tunic set with hijab" />
+              <img src={HERO_SIDE} alt="Taupe long open abaya coat" />
             </div>
             <div className="ld-badge">
               <Palette />

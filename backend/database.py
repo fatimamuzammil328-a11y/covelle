@@ -9,7 +9,9 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 
-DEFAULT_SQLITE_URL = f"sqlite:///{(BASE_DIR / 'wardrobe.db').as_posix()}"
+# Vercel's code folder is read-only, so a fallback SQLite file must live in /tmp there.
+_SQLITE_PATH = Path("/tmp/wardrobe.db") if os.getenv("VERCEL") else BASE_DIR / "wardrobe.db"
+DEFAULT_SQLITE_URL = f"sqlite:///{_SQLITE_PATH.as_posix()}"
 RAW_DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 DB_ERROR = ""
 
@@ -37,6 +39,9 @@ def _create_engine_with_fallback():
                     normalized,
                     pool_pre_ping=True,
                     pool_recycle=300,
+                    # small pool: each serverless instance keeps few Supabase connections
+                    pool_size=int(os.getenv("DB_POOL_SIZE", "3")),
+                    max_overflow=int(os.getenv("DB_MAX_OVERFLOW", "5")),
                     connect_args=connect_args,
                 )
                 with pg_engine.connect() as conn:

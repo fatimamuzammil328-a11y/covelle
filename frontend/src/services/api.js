@@ -1,4 +1,9 @@
-const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+// Backend URL comes from VITE_API_URL (set in Vercel). In dev it falls back to ""
+// so the Vite proxy forwards /api to localhost:8000; a production build without
+// the variable falls back to a local backend.
+const API_BASE = (
+  import.meta.env.VITE_API_URL || (import.meta.env.DEV ? "" : "http://localhost:8000")
+).replace(/\/$/, "");
 const TOKEN_KEY = "wardrobe_auth_token";
 
 export function resolveAssetUrl(url) {
@@ -171,8 +176,9 @@ export const api = {
     }),
 };
 
-export function openSyncSocket(token, onEvent, onStatusChange) {
-  if (!token) return null;
+function openServerSocket(token, onEvent, onStatusChange) {
+  // Vercel functions cannot hold WebSockets; there live updates come from Supabase Realtime.
+  if (/\.vercel\.app$/i.test(API_BASE.replace(/^https?:\/\//, "").split("/")[0])) return null;
   let wsUrl = "";
   if (API_BASE && API_BASE.startsWith("http")) {
     wsUrl = `${API_BASE.replace(/^http/, "ws")}/ws/sync?token=${encodeURIComponent(token)}`;
@@ -197,5 +203,56 @@ export function openSyncSocket(token, onEvent, onStatusChange) {
   } catch {
     return null;
   }
-  return socket;
+  return { close: () => socket.close() };
+}
+
+// Live updates: Supabase Realtime (instant, works on Vercel) when the backend
+// reports a channel, otherwise the backend's own WebSocket.
+export function openSyncSocket(token, onEvent, onStatusChange) {
+  if (!token) return null;
+  let closed = false;
+  let inner = null;
+
+  (async () => {
+    let cfg = null;
+    try {
+      cfg = await request("/api/sync/config");
+    } catch {
+      cfg = null;
+    }
+    if (closed) return;
+    if (cfg?.enabled) {
+      try {
+        const { RealtimeClient } = await import("@supabase/realtime-js");
+        if (closed) return;
+        const client = new RealtimeClient(`${cfg.url}/realtime/v1`, { params: { apikey: cfg.anon_key } });
+        const channel = client.channel(cfg.topic);
+        channel
+          .on("broadcast", { event: "sync" }, (msg) => onEvent(msg.payload || {}))
+          .subscribe((status) => onStatusChange?.(status === "SUBSCRIBED"));
+        inner = {
+          close: () => {
+            client.removeChannel(channel);
+            client.disconnect();
+          },
+        };
+        return;
+      } catch {
+        // fall through to the server socket
+      }
+    }
+    inner = openServerSocket(token, onEvent, onStatusChange);
+  })();
+
+  return {
+    close: () => {
+      closed = true;
+      onStatusChange?.(false);
+      try {
+        inner?.close();
+      } catch {
+        // already closed
+      }
+    },
+  };
 }
