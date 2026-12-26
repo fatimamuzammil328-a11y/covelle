@@ -15,6 +15,7 @@ const LINKS = [
   { to: "/planner", label: "Outfit Builder", note: "Mix & match" },
   { to: "/stylist", label: "AI Stylist", note: "Get styled" },
   { to: "/trends", label: "Insights", note: "Wear & reminders" },
+  { to: "/contact", label: "Contact", note: "Write to us" },
 ];
 
 function AuthModal() {

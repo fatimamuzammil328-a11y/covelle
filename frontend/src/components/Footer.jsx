@@ -42,6 +42,7 @@ export default function Footer() {
               <li><Link to="/account">Profile &amp; settings</Link></li>
               <li><Link to="/account#inventory">Inventory</Link></li>
               <li><Link to="/trends#reminders">Reminders</Link></li>
+              <li><Link to="/contact">Contact us</Link></li>
             </ul>
           </div>
         </div>

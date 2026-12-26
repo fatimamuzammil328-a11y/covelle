@@ -8,6 +8,7 @@ import Planner from "./pages/Planner";
 import Trends from "./pages/Trends";
 import Stylist from "./pages/Stylist";
 import Admin from "./pages/Admin";
+import Contact from "./pages/Contact";
 import NotFound from "./pages/NotFound";
 
 function ScrollToTop() {
@@ -38,6 +39,7 @@ export default function App() {
           <Route path="/planner" element={<Planner />} />
           <Route path="/trends" element={<Trends />} />
           <Route path="/stylist" element={<Stylist />} />
+          <Route path="/contact" element={<Contact />} />
           <Route path="/account" element={<Admin />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="*" element={<NotFound />} />

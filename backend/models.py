@@ -4,6 +4,7 @@ import uuid
 from datetime import date, datetime, timezone
 
 from sqlalchemy import (
+    DDL,
     JSON,
     CheckConstraint,
     Date,
@@ -15,6 +16,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    event,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -186,3 +188,25 @@ class WearEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
     item: Mapped["Item"] = relationship("Item", back_populates="wear_events")
+
+
+class ContactMessage(Base):
+    """A message sent from the public Contact page. Read it in Supabase > Table Editor."""
+
+    __tablename__ = "contact_messages"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    email: Mapped[str] = mapped_column(String(254), nullable=False)
+    subject: Mapped[str] = mapped_column(String(120), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+
+
+# The browser holds Supabase's anon key, so lock this table in the same transaction that
+# creates it: Row Level Security on with no policies means only the backend can read it.
+event.listen(
+    ContactMessage.__table__,
+    "after_create",
+    DDL("ALTER TABLE contact_messages ENABLE ROW LEVEL SECURITY").execute_if(dialect="postgresql"),
+)

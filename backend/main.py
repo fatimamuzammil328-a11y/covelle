@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import time
 import uuid
 from datetime import date, datetime, timezone
@@ -34,6 +35,7 @@ from models import (
     Account,
     CatalogJob,
     ColourProfile,
+    ContactMessage,
     Item,
     Look,
     LookItem,
@@ -310,6 +312,14 @@ class ThresholdPayload(BaseModel):
 
 class ScheduleReminderPayload(BaseModel):
     scheduled_for: Optional[date] = None
+
+
+class ContactPayload(BaseModel):
+    name: str = ""
+    email: str = ""
+    subject: str = ""
+    message: str = ""
+    contact_ref: str = ""  # honeypot: hidden on the page, so only bots fill it in
 
 
 @app.get("/api/health")
@@ -1365,6 +1375,46 @@ def update_threshold(
     account.threshold_days = body.threshold_days
     db.commit()
     return {"threshold_days": account.threshold_days}
+
+
+_EMAIL_RE = re.compile(r"[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;.]{2,}")
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+@app.post("/api/contact", status_code=201)
+def send_contact_message(body: ContactPayload, db: Session = Depends(get_db)):
+    """Save a message from the public Contact page (no sign-in needed)."""
+    if body.contact_ref.strip():
+        raise HTTPException(status_code=400, detail="Your message could not be sent. Please try again.")
+
+    name = " ".join(_CONTROL_CHARS_RE.sub(" ", body.name).split())
+    email = body.email.strip()
+    subject = " ".join(_CONTROL_CHARS_RE.sub(" ", body.subject).split())
+    message = _CONTROL_CHARS_RE.sub("", body.message).strip()
+
+    if not 2 <= len(name) <= 80:
+        raise HTTPException(status_code=400, detail="Please enter your name (2 to 80 characters).")
+    if len(email) > 254 or _CONTROL_CHARS_RE.search(email) or not _EMAIL_RE.fullmatch(email):
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    if not 3 <= len(subject) <= 120:
+        raise HTTPException(status_code=400, detail="Please enter a subject (3 to 120 characters).")
+    if not 10 <= len(message) <= 2000:
+        raise HTTPException(status_code=400, detail="Please write a message (10 to 2000 characters).")
+
+    # The SQLite fallback is temporary, so a message saved there would never reach the owner.
+    if DB_BACKEND != "postgresql" and (DB_ERROR or os.getenv("VERCEL")):
+        raise HTTPException(status_code=503, detail="Messages can't be saved right now. Please try again later.")
+
+    try:
+        db.add(ContactMessage(name=name, email=email, subject=subject, message=message))
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        print(f"[contact] could not save a message: {type(exc).__name__}")
+        raise HTTPException(
+            status_code=503, detail="Messages can't be saved right now. Please try again later."
+        ) from exc
+    return {"ok": True}
 
 
 @app.get("/api/sync/config")

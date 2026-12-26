@@ -1009,3 +1009,32 @@ a.ld-badge:hover { transform: translateY(-3px); box-shadow: 0 18px 40px rgba(60,
 /* Home heading a little smaller */
 .ld-copy h1 { font-size: clamp(42px, 5.2vw, 76px); }
 .arch-main img { object-position: center 30%; }
+
+/* ---------- Contact page ---------- */
+.contact-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
+.contact-grid.solo { grid-template-columns: minmax(0, 760px); justify-content: center; }
+.contact-form { position: relative; }
+.contact-form .two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.contact-form form > * + * { margin-top: 18px; }
+.contact-form .field > label { font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--ink-2); }
+.contact-form .input, .contact-form .textarea { font-size: 16px; scroll-margin-top: 130px; }
+.contact-form .textarea { min-height: 170px; }
+.contact-form [aria-invalid="true"] { border-color: var(--danger); }
+.contact-form .hint { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--muted); }
+.contact-form .field-err { color: var(--danger); font-size: 13.5px; }
+.contact-alert { padding: 14px 18px; border-radius: var(--r); background: #F9E3DF; color: var(--danger); font-size: 14.5px; }
+.contact-form .trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.contact-done { text-align: center; padding: clamp(24px, 5vw, 56px) 8px; }
+.contact-done:focus { outline: none; }
+.contact-done .tick { width: 64px; height: 64px; margin: 0 auto 20px; border-radius: 50%; display: grid; place-items: center; background: var(--sage); }
+.contact-done .tick svg { width: 28px; height: 28px; color: var(--ink); }
+.contact-done p { margin: 12px auto 26px; max-width: 420px; color: var(--muted); }
+.contact-info li + li { margin-top: 18px; }
+.contact-info small { display: block; font-size: 13px; color: var(--muted); }
+.contact-info a, .contact-info span { overflow-wrap: anywhere; }
+.contact-info a:hover { color: var(--accent-deep); text-decoration: underline; }
+@media (max-width: 900px) { .contact-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) {
+  .contact-form .two { grid-template-columns: 1fr; }
+  .contact-form .btn { width: 100%; }
+}

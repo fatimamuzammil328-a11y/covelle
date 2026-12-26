@@ -54,6 +54,13 @@ async function request(path, options = {}) {
 export const api = {
   getHealth: () => request("/api/health"),
 
+  sendContactMessage: (payload) =>
+    request("/api/contact", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
   register: (payload) =>
     request("/api/auth/register", {
       method: "POST",
