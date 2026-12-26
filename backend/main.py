@@ -25,9 +25,10 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
-from sqlalchemy import func
+from sqlalchemy import func, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, joinedload
 
 from database import DB_BACKEND, DB_ERROR, Base, SessionLocal, engine, get_db
@@ -77,10 +78,16 @@ from services.vision_pipeline import (
 
 AUTH_SECRET = os.getenv("AUTH_SECRET", "wardrobe-srs-dev-secret-key").encode("utf-8")
 
-Base.metadata.create_all(bind=engine)
-with SessionLocal() as _init_db:
-    _demo_acc = ensure_demo_account(_init_db)
-    run_dormancy_check(_init_db, _demo_acc)
+try:
+    Base.metadata.create_all(bind=engine)
+    with SessionLocal() as _init_db:
+        _demo_acc = ensure_demo_account(_init_db)
+        run_dormancy_check(_init_db, _demo_acc)
+except OperationalError as _init_exc:
+    if not os.getenv("VERCEL"):
+        raise
+    # A busy database must not take the whole serverless copy down; later requests reconnect.
+    print(f"[startup] database not reachable: {type(_init_exc.orig).__name__}")
 
 app = FastAPI(title="Intelligent Virtual Wardrobe System — SRS/SDD API", version="1.0.0")
 
@@ -103,6 +110,14 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(OperationalError)
+def _database_unavailable(_request, exc: OperationalError):
+    print(f"[db] request failed: {type(exc.orig).__name__}")
+    return JSONResponse(
+        status_code=503, content={"detail": "The wardrobe database is busy. Please try again in a moment."}
+    )
 
 
 def _sign_token(account_id: str) -> str:
@@ -323,7 +338,9 @@ class ContactPayload(BaseModel):
 
 
 @app.get("/api/health")
-def health():
+def health(db: Session = Depends(get_db)):
+    if os.getenv("VERCEL"):
+        db.execute(text("SELECT 1"))  # report the real state; a failure becomes a 503
     payload = {
         "status": "ok",
         "database": DB_BACKEND,
