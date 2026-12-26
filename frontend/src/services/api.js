@@ -74,6 +74,24 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   demoLogin: () => request("/api/auth/demo", { method: "POST" }),
+  verifyEmail: (payload) =>
+    request("/api/auth/verify-email", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  resendCode: (ticket) =>
+    request("/api/auth/resend-code", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ticket }),
+    }),
+  forgotPassword: (login) =>
+    request("/api/auth/forgot-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ login }),
+    }),
   resetPassword: (payload) =>
     request("/api/auth/reset-password", {
       method: "POST",

@@ -19,16 +19,46 @@ const LINKS = [
 ];
 
 function AuthModal() {
-  const { authOpen, closeAuth, account, isDemo, signIn, registerAccount, signOut } = useWardrobe();
+  const { authOpen, closeAuth, account, isDemo, signIn, registerAccount, confirmEmail, resetPassword, signOut } = useWardrobe();
   const { showToast } = useToast();
   const [mode, setMode] = useState("login");
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState(null); // the emailed code we are waiting for
+  const [code, setCode] = useState("");
+  const [wait, setWait] = useState(0);
+  const codeStep = mode === "verify" || mode === "reset-code";
 
   useEffect(() => {
-    if (authOpen) setMode(account && !isDemo ? "account" : "login");
+    if (!wait) return;
+    const t = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+
+  const awaitCode = (res, nextMode) => {
+    setPending(res);
+    setWait(res.resend_seconds || 0);
+    setCode("");
+    setMode(nextMode);
+  };
+
+  const resend = async () => {
+    setBusy(true);
+    try {
+      awaitCode(await api.resendCode(pending.ticket), mode);
+      showToast("New code sent", "Use the newest email");
+    } catch (err) {
+      showToast("Couldn't send a code", err.message, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    // Closing the window to look at the email must not lose the code step.
+    if (authOpen && !(codeStep && pending)) setMode(account && !isDemo ? "account" : "login");
   }, [authOpen, account, isDemo]);
 
   const submit = async (e) => {
@@ -39,19 +69,33 @@ function AuthModal() {
         await signIn(login, password);
         showToast("Welcome back", "Your wardrobe is loaded");
       } else if (mode === "register") {
-        await registerAccount(login, password, name);
-        showToast("Account created", "Start by adding your first piece");
-      } else if (mode === "reset") {
-        await api.resetPassword({ login, new_password: password });
-        showToast("Password updated", "You can sign in now");
-        setMode("login");
+        const res = await registerAccount(login, password, name);
         setPassword("");
+        awaitCode(res, "verify");
         return;
+      } else if (mode === "verify") {
+        await confirmEmail(pending.ticket, code);
+        showToast("Email confirmed", "Your account is ready. Start by adding your first piece");
+      } else if (mode === "reset") {
+        setPassword("");
+        awaitCode(await api.forgotPassword(login), "reset-code");
+        return;
+      } else if (mode === "reset-code") {
+        await resetPassword(pending.ticket, code, password);
+        showToast("Password updated", "You're signed in");
       }
+      setPending(null);
+      setCode("");
+      setMode("account");
       setPassword("");
       closeAuth();
     } catch (err) {
-      showToast("Couldn't sign in", err.message, "error");
+      const titles = {
+        login: "Couldn't sign in",
+        register: "Couldn't create account",
+        verify: "Couldn't confirm email",
+      };
+      showToast(titles[mode] || "Couldn't reset password", err.message, "error");
     } finally {
       setBusy(false);
     }
@@ -91,21 +135,32 @@ function AuthModal() {
           ) : (
             <>
               <h3 style={{ marginTop: 10 }}>
-                {mode === "register" ? "Create your wardrobe" : mode === "reset" ? "Reset password" : "Sign in"}
+                {mode === "register" ? "Create your wardrobe" : mode === "verify" ? "Check your email" : mode === "login" ? "Sign in" : "Reset password"}
               </h3>
-              {isDemo && (
+              {codeStep && (
+                <p className="small muted" style={{ marginTop: 8 }}>
+                  {mode === "verify" ? "We sent a 6-digit code to " : "If an account exists, we sent a 6-digit code to "}
+                  <b>{pending?.email}</b>. It works for {pending?.expires_minutes} minutes. Check spam if you can't see it.
+                </p>
+              )}
+              {mode === "reset" && (
+                <p className="small muted" style={{ marginTop: 8 }}>
+                  Enter your email and we'll send you a code to choose a new password.
+                </p>
+              )}
+              {isDemo && (mode === "login" || mode === "register") && (
                 <p className="small muted" style={{ marginTop: 8 }}>
                   You're exploring the demo wardrobe. Create an account to keep your own pieces private.
                 </p>
               )}
-              <div className="auth-tabs">
+              {codeStep || mode === "reset" ? <div style={{ height: 22 }} /> : <div className="auth-tabs">
                 <button type="button" className={mode === "login" ? "active" : ""} onClick={() => setMode("login")}>
                   Sign in
                 </button>
                 <button type="button" className={mode === "register" ? "active" : ""} onClick={() => setMode("register")}>
                   Register
                 </button>
-              </div>
+              </div>}
               <form onSubmit={submit} className="stack">
                 {mode === "register" && (
                   <div className="field">
@@ -113,12 +168,32 @@ function AuthModal() {
                     <input id="au-name" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Ayesha" />
                   </div>
                 )}
-                <div className="field">
+                {codeStep && (
+                  <div className="field">
+                    <label htmlFor="au-code">6-digit code</label>
+                    <input
+                      id="au-code"
+                      className="input"
+                      required
+                      autoFocus
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      pattern="[0-9]{6}"
+                      maxLength={6}
+                      title="The 6 digits from the email"
+                      value={code}
+                      onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                      placeholder="000000"
+                      style={{ letterSpacing: "0.4em", fontSize: 20 }}
+                    />
+                  </div>
+                )}
+                {!codeStep && <div className="field">
                   <label htmlFor="au-login">Email</label>
-                  <input id="au-login" className="input" required value={login} onChange={(e) => setLogin(e.target.value)} placeholder="you@example.com" autoComplete="username" />
-                </div>
-                <div className="field">
-                  <label htmlFor="au-pass">{mode === "reset" ? "New password" : "Password"}</label>
+                  <input id="au-login" className="input" type={mode === "login" ? "text" : "email"} required value={login} onChange={(e) => setLogin(e.target.value)} placeholder="you@example.com" autoComplete="username" />
+                </div>}
+                {mode !== "verify" && mode !== "reset" && <div className="field">
+                  <label htmlFor="au-pass">{mode === "reset-code" ? "New password" : "Password"}</label>
                   <input
                     id="au-pass"
                     className="input"
@@ -130,25 +205,32 @@ function AuthModal() {
                     placeholder="At least 6 characters"
                     autoComplete={mode === "login" ? "current-password" : "new-password"}
                   />
-                </div>
+                </div>}
                 <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-                  {busy ? "Please wait…" : mode === "register" ? "Create account" : mode === "reset" ? "Update password" : "Sign in"}
+                  {busy ? "Please wait…" : mode === "register" ? "Create account" : mode === "verify" ? "Confirm email" : mode === "reset" ? "Send code" : mode === "reset-code" ? "Update password" : "Sign in"}
                 </button>
               </form>
               <div className="small muted" style={{ marginTop: 18, display: "flex", gap: 16, flexWrap: "wrap" }}>
-                {mode !== "reset" ? (
+                {codeStep && (
+                  <button type="button" className="link" disabled={busy || wait > 0} onClick={resend}>
+                    {wait > 0 ? `Send a new code in ${wait}s` : "Send a new code"}
+                  </button>
+                )}
+                {mode === "login" || mode === "register" ? (
                   <button type="button" className="link" onClick={() => setMode("reset")}>
                     Forgot password?
                   </button>
                 ) : (
-                  <button type="button" className="link" onClick={() => setMode("login")}>
+                  <button type="button" className="link" onClick={() => { setPending(null); setMode("login"); }}>
                     Back to sign in
                   </button>
                 )}
               </div>
-              <p className="tiny muted" style={{ marginTop: 18 }}>
-                Demo login: owner@wardrobe.os / wardrobe123
-              </p>
+              {mode === "login" && (
+                <p className="tiny muted" style={{ marginTop: 18 }}>
+                  Demo login: owner@wardrobe.os / wardrobe123
+                </p>
+              )}
             </>
           )}
         </div>

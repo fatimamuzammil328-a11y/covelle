@@ -36,6 +36,18 @@ Kuch der koi visit na ho to Vercel backend "so" jata hai aur pehli request thori
 2. Create cronjob: URL `https://<backend>.vercel.app/api/ping`, schedule **Every 5 minutes**. Save.
    (`/api/ping` bohat halka hai, database ko haath nahi lagata.)
 
+## 5. Email verification (Gmail se code bhejna)
+Naya account banane aur password reset karne par 6 digit ka code email hota hai. Is ke liye:
+1. Jis Gmail se emails jaani hain us par 2-Step Verification on karo: https://myaccount.google.com/security
+2. https://myaccount.google.com/apppasswords par "Covelle" naam ka App Password banao (16 letters).
+   Ye Gmail ka asli password nahi hai. Isay kisi ko na bhejo aur GitHub par na daalo.
+3. Backend ke Vercel project > Settings > Environment Variables mein daalo:
+   - `SMTP_USER` = wo Gmail address
+   - `SMTP_PASSWORD` = App Password
+   Phir Deployments > latest > **Redeploy**. Apne computer ke liye yehi do lines `backend/.env` mein bhi daalo.
+4. Check: `.../api/health` mein `"email_verification": "on"` aana chahiye.
+Jab tak ye set na ho, naye account nahi bante aur password reset bhi band rehta hai (purane accounts ka sign in chalta hai).
+
 ## Yaad rakhna
 - Photo pehchan ka AI model (MobileNetV2) TensorFlow Lite mein hai: `backend/ml_models/mobilenet_v2.tflite`,
   chhota LiteRT runtime is ko chalata hai. Nateeje poore TensorFlow jaise hi hain.

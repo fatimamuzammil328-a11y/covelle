@@ -6,6 +6,7 @@ import hmac
 import json
 import os
 import re
+import secrets
 import time
 import uuid
 from datetime import date, datetime, timezone
@@ -28,7 +29,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import func, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, joinedload
 
 from database import DB_BACKEND, DB_ERROR, Base, SessionLocal, engine, get_db
@@ -37,6 +38,7 @@ from models import (
     CatalogJob,
     ColourProfile,
     ContactMessage,
+    EmailCode,
     Item,
     Look,
     LookItem,
@@ -53,6 +55,7 @@ from seed_data import (
     hash_password,
     verify_password,
 )
+from services.mailer import mail_enabled, send_code
 from services.stylist_engine import (
     _build_cowear_map,
     compute_wear_analytics,
@@ -77,6 +80,8 @@ from services.vision_pipeline import (
 )
 
 AUTH_SECRET = os.getenv("AUTH_SECRET", "wardrobe-srs-dev-secret-key").encode("utf-8")
+_EMAIL_RE = re.compile(r"[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;.]{2,}")
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 try:
     Base.metadata.create_all(bind=engine)
@@ -263,8 +268,22 @@ class AuthPayload(BaseModel):
     display_name: Optional[str] = None
 
 
-class ResetPasswordPayload(BaseModel):
+class TicketPayload(BaseModel):
+    ticket: str
+
+
+class CodePayload(BaseModel):
+    ticket: str
+    code: str
+
+
+class ForgotPasswordPayload(BaseModel):
     login: str
+
+
+class ResetPasswordPayload(BaseModel):
+    ticket: str
+    code: str
     new_password: str
 
 
@@ -345,6 +364,7 @@ def health(db: Session = Depends(get_db)):
         "status": "ok",
         "database": DB_BACKEND,
         "storage": "supabase-bucket" if (SUPABASE_URL and SUPABASE_SERVICE_KEY) else "local-disk",
+        "email_verification": "on" if mail_enabled() else "off (SMTP_USER / SMTP_PASSWORD not set)",
         "stack": ["React", "FastAPI", "PostgreSQL/SQLAlchemy", "TensorFlow/Keras", "OpenCV", "scikit-learn"],
     }
     if DB_ERROR:
@@ -352,24 +372,14 @@ def health(db: Session = Depends(get_db)):
     return payload
 
 
-@app.post("/api/auth/register", status_code=201)
-def register(body: AuthPayload, db: Session = Depends(get_db)):
-    clean_login = body.login.strip().lower()
-    if not clean_login or len(body.password) < 6:
-        raise HTTPException(status_code=400, detail="Valid login and password (min 6 chars) required.")
-    if db.query(Account).filter(Account.login == clean_login).first():
-        raise HTTPException(status_code=409, detail="An account with this login already exists.")
+CODE_MINUTES = 10
+CODE_MAX_ATTEMPTS = 5
+CODE_RESEND_SECONDS = 45
+CODES_PER_EMAIL_HOUR = 5
+CODES_TOTAL_HOUR = 80  # keeps a flood of sign-ups from getting the sending mailbox blocked
 
-    acc = Account(
-        id=str(uuid.uuid4()),
-        login=clean_login,
-        display_name=(body.display_name or clean_login.split("@")[0]).strip()[:80],
-        password_hash=hash_password(body.password),
-        threshold_days=30,
-    )
-    db.add(acc)
-    db.commit()
-    db.refresh(acc)
+
+def _session_payload(acc: Account) -> Dict[str, Any]:
     return {
         "token": _sign_token(acc.id),
         "account": {
@@ -379,6 +389,135 @@ def register(body: AuthPayload, db: Session = Depends(get_db)):
             "threshold_days": acc.threshold_days,
         },
     }
+
+
+def _code_hash(ticket: str, code: str) -> str:
+    return hmac.new(AUTH_SECRET, f"{ticket}:{code}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _issue_code(
+    db: Session, email: str, purpose: str, display_name: str = "", password_hash: str = "", deliver: bool = True
+) -> Dict[str, Any]:
+    """Save a new code and email it. `deliver=False` skips only the email, so that asking for a
+    reset gives the same answer whether or not the account exists."""
+    now = int(time.time())
+    db.query(EmailCode).filter(EmailCode.created_ts < now - 86400).delete()
+    recent = db.query(EmailCode).filter(EmailCode.created_ts > now - 3600)
+    mine = [row.created_ts for row in recent.filter(EmailCode.email == email)]
+    if mine and now - max(mine) < CODE_RESEND_SECONDS:
+        wait = CODE_RESEND_SECONDS - (now - max(mine))
+        raise HTTPException(status_code=429, detail=f"Please wait {wait} seconds before asking for another code.")
+    if len(mine) >= CODES_PER_EMAIL_HOUR or recent.count() >= CODES_TOTAL_HOUR:
+        raise HTTPException(status_code=429, detail="Too many codes requested. Please try again in an hour.")
+
+    ticket = secrets.token_urlsafe(32)
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    db.add(
+        EmailCode(
+            id=ticket,
+            email=email,
+            purpose=purpose,
+            code_hash=_code_hash(ticket, code),
+            display_name=display_name,
+            password_hash=password_hash,
+            attempts=0,
+            created_ts=now,
+            expires_ts=now + CODE_MINUTES * 60,
+        )
+    )
+    db.commit()  # also frees the database connection while the email is being sent
+    if deliver:
+        try:
+            send_code(email, code, purpose, CODE_MINUTES)
+        except Exception as exc:
+            print(f"[mail] could not send a code: {type(exc).__name__}")
+            db.query(EmailCode).filter(EmailCode.id == ticket).delete()
+            db.commit()
+            raise HTTPException(
+                status_code=502, detail="We couldn't send the email. Check the address and try again."
+            ) from exc
+    return {
+        "verification_required": True,
+        "ticket": ticket,
+        "email": email,
+        "expires_minutes": CODE_MINUTES,
+        "resend_seconds": CODE_RESEND_SECONDS,
+    }
+
+
+def _redeem_code(db: Session, ticket: str, code: str, purpose: str) -> Dict[str, str]:
+    """Check a code. Each guess is counted in the database first, so parallel guesses can't
+    get past the limit, and a code can be used only once."""
+    now = int(time.time())
+    live = db.query(EmailCode).filter(
+        EmailCode.id == ticket, EmailCode.purpose == purpose, EmailCode.expires_ts > now
+    )
+    counted = live.filter(EmailCode.attempts < CODE_MAX_ATTEMPTS).update(
+        {EmailCode.attempts: EmailCode.attempts + 1}, synchronize_session=False
+    )
+    db.commit()
+    if not counted:
+        raise HTTPException(status_code=400, detail="This code has expired. Please ask for a new one.")
+    row = db.query(EmailCode).filter(EmailCode.id == ticket).first()
+    clean = re.sub(r"\s", "", code)
+    if not row or not hmac.compare_digest(row.code_hash, _code_hash(ticket, clean)):
+        raise HTTPException(status_code=400, detail="That code isn't right. Please check your email and try again.")
+    found = {"email": row.email, "display_name": row.display_name, "password_hash": row.password_hash}
+    used = live.update({EmailCode.expires_ts: 0, EmailCode.password_hash: ""}, synchronize_session=False)
+    if not used:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="This code has already been used.")
+    return found  # the caller commits, together with the change the code allows
+
+
+@app.post("/api/auth/register", status_code=201)
+def register(body: AuthPayload, db: Session = Depends(get_db)):
+    # No account is ever made without a verified email, so sign-up stays closed until a
+    # mailbox is set up (SMTP_USER / SMTP_PASSWORD).
+    if not mail_enabled():
+        raise HTTPException(status_code=503, detail="New sign-ups aren't open yet. Please try again later.")
+    clean_login = body.login.strip().lower()
+    if len(clean_login) > 120 or not _EMAIL_RE.fullmatch(clean_login) or _CONTROL_CHARS_RE.search(clean_login):
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    if len(body.password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters.")
+    if db.query(Account).filter(Account.login == clean_login).first():
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    display_name = ((body.display_name or "").strip() or clean_login.split("@")[0])[:80]
+    password_hash = hash_password(body.password)
+    return _issue_code(db, clean_login, "register", display_name, password_hash)
+
+
+@app.post("/api/auth/verify-email")
+def verify_email(body: CodePayload, db: Session = Depends(get_db)):
+    found = _redeem_code(db, body.ticket, body.code, "register")
+    acc = Account(
+        login=found["email"],
+        display_name=found["display_name"],
+        password_hash=found["password_hash"],
+        threshold_days=30,
+    )
+    db.add(acc)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="An account with this email already exists.") from exc
+    db.refresh(acc)
+    return _session_payload(acc)
+
+
+@app.post("/api/auth/resend-code")
+def resend_code(body: TicketPayload, db: Session = Depends(get_db)):
+    row = db.query(EmailCode).filter(EmailCode.id == body.ticket, EmailCode.expires_ts > 0).first()
+    if not row or not mail_enabled():
+        raise HTTPException(status_code=400, detail="Please start again to get a new code.")
+    deliver = row.purpose == "register" or _can_reset(db, row.email)
+    result = _issue_code(db, row.email, row.purpose, row.display_name, row.password_hash, deliver)
+    db.query(EmailCode).filter(EmailCode.id == body.ticket).update({EmailCode.expires_ts: 0, EmailCode.password_hash: ""})
+    db.commit()
+    return result
 
 
 @app.post("/api/auth/login")
@@ -412,16 +551,32 @@ def demo_session(db: Session = Depends(get_db)):
     }
 
 
+def _can_reset(db: Session, email: str) -> bool:
+    # The demo account is shared and its address is not a real mailbox.
+    return email != DEMO_LOGIN and db.query(Account.id).filter(Account.login == email).first() is not None
+
+
+@app.post("/api/auth/forgot-password")
+def forgot_password(body: ForgotPasswordPayload, db: Session = Depends(get_db)):
+    clean_login = body.login.strip().lower()
+    if not mail_enabled():
+        raise HTTPException(status_code=503, detail="Password reset by email isn't set up yet.")
+    if len(clean_login) > 120 or not _EMAIL_RE.fullmatch(clean_login) or _CONTROL_CHARS_RE.search(clean_login):
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    return _issue_code(db, clean_login, "reset", deliver=_can_reset(db, clean_login))
+
+
 @app.post("/api/auth/reset-password")
 def reset_password(body: ResetPasswordPayload, db: Session = Depends(get_db)):
-    clean_login = body.login.strip().lower()
     if len(body.new_password) < 6:
         raise HTTPException(status_code=400, detail="New password must be at least 6 characters.")
-    acc = db.query(Account).filter(Account.login == clean_login).first()
-    if acc:
-        acc.password_hash = hash_password(body.new_password)
-        db.commit()
-    return {"ok": True, "message": "If the account exists, the password has been updated."}
+    email = _redeem_code(db, body.ticket, body.code, "reset")["email"]
+    acc = db.query(Account).filter(Account.login == email).first()
+    if not acc or email == DEMO_LOGIN:
+        raise HTTPException(status_code=400, detail="This code has expired. Please ask for a new one.")
+    acc.password_hash = hash_password(body.new_password)
+    db.commit()
+    return _session_payload(acc)
 
 
 @app.get("/api/auth/me")
@@ -439,6 +594,7 @@ def delete_account(account: Account = Depends(get_current_account), db: Session 
     items = db.query(Item).filter(Item.owner_id == account.id).all()
     for it in items:
         delete_stored_image(it.image_key)
+    db.query(EmailCode).filter(EmailCode.email == account.login).delete()
     db.delete(account)
     db.commit()
     return {"ok": True}
@@ -1394,8 +1550,6 @@ def update_threshold(
     return {"threshold_days": account.threshold_days}
 
 
-_EMAIL_RE = re.compile(r"[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;.]{2,}")
-_CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 
 @app.post("/api/contact", status_code=201)

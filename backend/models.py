@@ -203,10 +203,28 @@ class ContactMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
 
 
-# The browser holds Supabase's anon key, so lock this table in the same transaction that
-# creates it: Row Level Security on with no policies means only the backend can read it.
-event.listen(
-    ContactMessage.__table__,
-    "after_create",
-    DDL("ALTER TABLE contact_messages ENABLE ROW LEVEL SECURITY").execute_if(dialect="postgresql"),
-)
+class EmailCode(Base):
+    """One emailed code, for a new sign-up or a password reset. A new account waits here and is
+    only added to `accounts` once its code is entered, so every account made this way is verified."""
+
+    __tablename__ = "email_codes"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # secret ticket held by the browser
+    email: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    purpose: Mapped[str] = mapped_column(String(16), nullable=False)
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    password_hash: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_ts: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    expires_ts: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+# The browser holds Supabase's anon key, so lock these tables in the same transaction that
+# creates them: Row Level Security on with no policies means only the backend can read them.
+for _private in (ContactMessage, EmailCode):
+    event.listen(
+        _private.__table__,
+        "after_create",
+        DDL(f"ALTER TABLE {_private.__tablename__} ENABLE ROW LEVEL SECURITY").execute_if(dialect="postgresql"),
+    )

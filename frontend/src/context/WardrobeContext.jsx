@@ -175,8 +175,7 @@ export function WardrobeProvider({ children }) {
     }
   }, [outfit]);
 
-  const signIn = async (login, password) => {
-    const res = await api.login({ login, password });
+  const startSession = async (res) => {
     setAuthToken(res.token);
     setAccount(res.account);
     setOutfit({ ...EMPTY_OUTFIT });
@@ -184,14 +183,16 @@ export function WardrobeProvider({ children }) {
     return res.account;
   };
 
-  const registerAccount = async (login, password, displayName) => {
-    const res = await api.register({ login, password, display_name: displayName });
-    setAuthToken(res.token);
-    setAccount(res.account);
-    setOutfit({ ...EMPTY_OUTFIT });
-    await loadOwnerWorkspace();
-    return res.account;
-  };
+  const signIn = async (login, password) => startSession(await api.login({ login, password }));
+
+  // Emails a code and returns { ticket, ... }; confirmEmail creates the account once it is entered.
+  const registerAccount = (login, password, displayName) =>
+    api.register({ login, password, display_name: displayName });
+
+  const confirmEmail = async (ticket, code) => startSession(await api.verifyEmail({ ticket, code }));
+
+  const resetPassword = async (ticket, code, newPassword) =>
+    startSession(await api.resetPassword({ ticket, code, new_password: newPassword }));
 
   const signOut = async () => {
     setAuthToken("");
@@ -390,6 +391,8 @@ export function WardrobeProvider({ children }) {
         refreshWorkspace: loadOwnerWorkspace,
         signIn,
         registerAccount,
+        confirmEmail,
+        resetPassword,
         signOut,
         addItem,
         uploadGarmentItem,
