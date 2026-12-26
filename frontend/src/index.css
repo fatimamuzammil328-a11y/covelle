@@ -1030,6 +1030,9 @@ a.ld-badge:hover { transform: translateY(-3px); box-shadow: 0 18px 40px rgba(60,
 .contact-done .tick svg { width: 28px; height: 28px; color: var(--ink); }
 .contact-done p { margin: 12px auto 26px; max-width: 420px; color: var(--muted); }
 .contact-info li + li { margin-top: 18px; }
+.contact-info .sample-note { margin-top: 12px; padding: 10px 14px; border-radius: var(--r); background: rgba(255, 255, 255, 0.75); font-size: 13.5px; color: var(--ink-2); }
+.contact-info .socials { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.contact-info .socials a { text-decoration: underline; text-underline-offset: 3px; }
 .contact-info small { display: block; font-size: 13px; color: var(--muted); }
 .contact-info a, .contact-info span { overflow-wrap: anywhere; }
 .contact-info a:hover { color: var(--accent-deep); text-decoration: underline; }

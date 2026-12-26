@@ -32,16 +32,29 @@ function Field({ id, label, error, hint, children }) {
 }
 
 function ContactDetails({ info, socials }) {
+  const { email, phone, address, isSample } = info;
   return (
     <aside className="panel soft contact-info" aria-label="Contact details">
       <h4>Other ways to reach us</h4>
+      {isSample && <p className="sample-note">Sample contact details. Please use the form to reach us.</p>}
       <ul style={{ marginTop: 20 }}>
-        {info.email && <li><small>Email</small><a href={`mailto:${info.email}`}>{info.email}</a></li>}
-        {info.phone && <li><small>Phone</small><a href={`tel:${info.phone.replace(/[^+\d]/g, "")}`}>{info.phone}</a></li>}
-        {info.address && <li><small>Address</small><span>{info.address}</span></li>}
-        {socials.map(([name, url]) => (
-          <li key={name}><small>Follow us</small><a href={url} target="_blank" rel="noreferrer">{name}</a></li>
-        ))}
+        {email && (
+          <li><small>Email</small>{isSample ? <span>{email}</span> : <a href={`mailto:${email}`}>{email}</a>}</li>
+        )}
+        {phone && (
+          <li><small>Phone</small>{isSample ? <span>{phone}</span> : <a href={`tel:${phone.replace(/[^+\d]/g, "")}`}>{phone}</a>}</li>
+        )}
+        {address && <li><small>Address</small><span>{address}</span></li>}
+        {socials.length > 0 && (
+          <li>
+            <small>Social</small>
+            <span className="socials">
+              {socials.map(([name, url]) => (
+                <a key={name} href={url} target="_blank" rel="noreferrer">{name}</a>
+              ))}
+            </span>
+          </li>
+        )}
       </ul>
     </aside>
   );
